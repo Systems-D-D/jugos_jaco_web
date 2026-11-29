@@ -153,3 +153,24 @@ it('rejects invalid date filters with 422', function (string $query, string $fie
 it('requires authentication', function () {
     $this->getJson(PAYMENTS_URL)->assertUnauthorized();
 });
+
+it('includes amount, business, client and account receivable reference for each payment', function () {
+    $seller = arPaymentsSeller();
+    $account = arPaymentsAccount(
+        $seller,
+        ['name' => 'Venta F-001 - Abarrotes Doña Mary'],
+        ['first_name' => 'María', 'last_name' => 'López', 'business_name' => 'Abarrotes Doña Mary'],
+    );
+    arPayment($account, '2026-11-20', 75.5);
+
+    Sanctum::actingAs($seller);
+
+    $this->getJson(PAYMENTS_URL)
+        ->assertOk()
+        ->assertJsonPath('data.0.amount', 75.5)
+        ->assertJsonPath('data.0.payment_date', '2026-11-20')
+        ->assertJsonPath('data.0.account_receivable_id', $account->id)
+        ->assertJsonPath('data.0.account_receivable_name', 'Venta F-001 - Abarrotes Doña Mary')
+        ->assertJsonPath('data.0.client_name', 'María López')
+        ->assertJsonPath('data.0.business_name', 'Abarrotes Doña Mary');
+});
