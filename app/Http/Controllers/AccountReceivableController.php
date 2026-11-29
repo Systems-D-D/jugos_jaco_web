@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\PaymentRequest;
+use App\Http\Requests\PaymentsByDateRangeRequest;
 use App\Http\Resources\AccountReceivableDetailResource;
 use App\Http\Resources\AccountReceivableResource;
 use App\Http\Resources\PaymentResource;
@@ -11,7 +12,6 @@ use App\Models\Payment;
 use App\Services\PaymentService;
 use App\Traits\ApiResponse;
 use Carbon\Carbon;
-use Illuminate\Http\Request;
 use Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
@@ -119,24 +119,22 @@ class AccountReceivableController extends Controller
     }
 
     /**
-     * Get payments to day
-     * 
-     * @param Request $request
+     * Get the seller's payments for a date range (today by default).
+     *
+     * @param PaymentsByDateRangeRequest $request
      * @return JsonResponse
      */
-    public function getPaymentsToDay(Request $request): JsonResponse
+    public function getPaymentsToDay(PaymentsByDateRangeRequest $request): JsonResponse
     {
         try {
-            $date = $request->query('date', Carbon::now()->toDateString());
+            [$start, $end] = $request->dateRange();
 
-            $accountsWithPayments = AccountReceivable::byEmployee(Auth::user()->employee_id)
-                ->notCancelled()
-                ->with(['payments' => function($query) use ($date) {
-                    $query->whereDate('payment_date', $date);
-                }])
+            $payments = Payment::forSeller($request->user()->employee_id)
+                ->paidBetween($start, $end)
+                ->with('model.sale.client')
+                ->orderByDesc('payment_date')
+                ->orderByDesc('id')
                 ->get();
-
-            $payments = $accountsWithPayments->pluck('payments')->flatten();
 
             return $this->successResponse(
                 PaymentResource::collection($payments),
