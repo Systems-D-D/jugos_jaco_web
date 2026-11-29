@@ -17,7 +17,6 @@ uses(RefreshDatabase::class);
  * rango de fechas (por defecto hoy), con compatibilidad para ?date=.
  * Ver docs/devflow/features/2026-11-29-ar-payments-date-range-feature-plan.md
  */
-
 const PAYMENTS_URL = '/api/account-receivable/payments';
 
 beforeEach(function () {
@@ -97,7 +96,7 @@ it('filters payments between start_date and end_date inclusive, newest first', f
 
     Sanctum::actingAs($seller);
 
-    $response = $this->getJson(PAYMENTS_URL . '?start_date=2026-11-05&end_date=2026-11-15')->assertOk();
+    $response = $this->getJson(PAYMENTS_URL.'?start_date=2026-11-05&end_date=2026-11-15')->assertOk();
 
     expect(arPaymentIds($response))->toBe([$onEnd->id, $middle->id, $onStart->id]);
 });
@@ -111,7 +110,7 @@ it('uses today as end_date when only start_date is sent', function () {
 
     Sanctum::actingAs($seller);
 
-    $response = $this->getJson(PAYMENTS_URL . '?start_date=2026-11-18')->assertOk();
+    $response = $this->getJson(PAYMENTS_URL.'?start_date=2026-11-18')->assertOk();
 
     expect(arPaymentIds($response))->toBe([$today->id, $start->id]);
 });
@@ -124,7 +123,7 @@ it('keeps supporting the legacy date parameter', function () {
 
     Sanctum::actingAs($seller);
 
-    $response = $this->getJson(PAYMENTS_URL . '?date=2026-11-18')->assertOk();
+    $response = $this->getJson(PAYMENTS_URL.'?date=2026-11-18')->assertOk();
 
     expect(arPaymentIds($response))->toBe([$match->id]);
 });
@@ -132,13 +131,13 @@ it('keeps supporting the legacy date parameter', function () {
 it('accepts a range of exactly 31 days', function () {
     Sanctum::actingAs(arPaymentsSeller());
 
-    $this->getJson(PAYMENTS_URL . '?start_date=2026-10-21&end_date=2026-11-20')->assertOk();
+    $this->getJson(PAYMENTS_URL.'?start_date=2026-10-21&end_date=2026-11-20')->assertOk();
 });
 
 it('rejects invalid date filters with 422', function (string $query, string $field) {
     Sanctum::actingAs(arPaymentsSeller());
 
-    $this->getJson(PAYMENTS_URL . '?' . $query)
+    $this->getJson(PAYMENTS_URL.'?'.$query)
         ->assertStatus(422)
         ->assertJsonValidationErrors($field);
 })->with([

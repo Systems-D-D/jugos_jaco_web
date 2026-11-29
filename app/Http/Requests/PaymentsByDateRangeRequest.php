@@ -56,7 +56,7 @@ class PaymentsByDateRangeRequest extends FormRequest
                 if ($start->diffInDays($end) >= self::MAX_RANGE_DAYS) {
                     $validator->errors()->add(
                         'end_date',
-                        'El rango de fechas no puede superar ' . self::MAX_RANGE_DAYS . ' días.'
+                        'El rango de fechas no puede superar '.self::MAX_RANGE_DAYS.' días.'
                     );
                 }
             },
