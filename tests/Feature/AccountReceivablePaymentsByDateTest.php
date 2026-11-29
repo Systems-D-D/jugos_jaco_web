@@ -17,7 +17,7 @@ uses(RefreshDatabase::class);
  * rango de fechas (por defecto hoy), con compatibilidad para ?date=.
  * Ver docs/devflow/features/2026-11-29-ar-payments-date-range-feature-plan.md
  */
-const PAYMENTS_URL = '/api/account-receivable/payments';
+const AR_PAYMENTS_URL = '/api/account-receivable/payments';
 
 beforeEach(function () {
     $this->travelTo(now()->setDate(2026, 11, 20)->setTime(10, 0));
@@ -80,7 +80,7 @@ it('returns only today payments of the authenticated seller by default', functio
 
     Sanctum::actingAs($seller);
 
-    $response = $this->getJson(PAYMENTS_URL)->assertOk();
+    $response = $this->getJson(AR_PAYMENTS_URL)->assertOk();
 
     expect(arPaymentIds($response))->toBe([$second->id, $first->id]);
 });
@@ -96,7 +96,7 @@ it('filters payments between start_date and end_date inclusive, newest first', f
 
     Sanctum::actingAs($seller);
 
-    $response = $this->getJson(PAYMENTS_URL.'?start_date=2026-11-05&end_date=2026-11-15')->assertOk();
+    $response = $this->getJson(AR_PAYMENTS_URL.'?start_date=2026-11-05&end_date=2026-11-15')->assertOk();
 
     expect(arPaymentIds($response))->toBe([$onEnd->id, $middle->id, $onStart->id]);
 });
@@ -110,7 +110,7 @@ it('uses today as end_date when only start_date is sent', function () {
 
     Sanctum::actingAs($seller);
 
-    $response = $this->getJson(PAYMENTS_URL.'?start_date=2026-11-18')->assertOk();
+    $response = $this->getJson(AR_PAYMENTS_URL.'?start_date=2026-11-18')->assertOk();
 
     expect(arPaymentIds($response))->toBe([$today->id, $start->id]);
 });
@@ -123,7 +123,7 @@ it('keeps supporting the legacy date parameter', function () {
 
     Sanctum::actingAs($seller);
 
-    $response = $this->getJson(PAYMENTS_URL.'?date=2026-11-18')->assertOk();
+    $response = $this->getJson(AR_PAYMENTS_URL.'?date=2026-11-18')->assertOk();
 
     expect(arPaymentIds($response))->toBe([$match->id]);
 });
@@ -131,13 +131,13 @@ it('keeps supporting the legacy date parameter', function () {
 it('accepts a range of exactly 31 days', function () {
     Sanctum::actingAs(arPaymentsSeller());
 
-    $this->getJson(PAYMENTS_URL.'?start_date=2026-10-21&end_date=2026-11-20')->assertOk();
+    $this->getJson(AR_PAYMENTS_URL.'?start_date=2026-10-21&end_date=2026-11-20')->assertOk();
 });
 
 it('rejects invalid date filters with 422', function (string $query, string $field) {
     Sanctum::actingAs(arPaymentsSeller());
 
-    $this->getJson(PAYMENTS_URL.'?'.$query)
+    $this->getJson(AR_PAYMENTS_URL.'?'.$query)
         ->assertStatus(422)
         ->assertJsonValidationErrors($field);
 })->with([
@@ -150,7 +150,7 @@ it('rejects invalid date filters with 422', function (string $query, string $fie
 ]);
 
 it('requires authentication', function () {
-    $this->getJson(PAYMENTS_URL)->assertUnauthorized();
+    $this->getJson(AR_PAYMENTS_URL)->assertUnauthorized();
 });
 
 it('includes amount, business, client and account receivable reference for each payment', function () {
@@ -164,7 +164,7 @@ it('includes amount, business, client and account receivable reference for each 
 
     Sanctum::actingAs($seller);
 
-    $this->getJson(PAYMENTS_URL)
+    $this->getJson(AR_PAYMENTS_URL)
         ->assertOk()
         ->assertJsonPath('data.0.amount', 75.5)
         ->assertJsonPath('data.0.payment_date', '2026-11-20')
@@ -172,4 +172,18 @@ it('includes amount, business, client and account receivable reference for each 
         ->assertJsonPath('data.0.account_receivable_name', 'Venta F-001 - Abarrotes Doña Mary')
         ->assertJsonPath('data.0.client_name', 'María López')
         ->assertJsonPath('data.0.business_name', 'Abarrotes Doña Mary');
+});
+
+it('keeps the account receivable detail payments without the new fields', function () {
+    $seller = arPaymentsSeller();
+    $account = arPaymentsAccount($seller);
+    arPayment($account, '2026-11-20');
+
+    Sanctum::actingAs($seller);
+
+    $this->getJson('/api/account-receivable/'.$account->id)
+        ->assertOk()
+        ->assertJsonPath('data.payments.0.amount', 50)
+        ->assertJsonMissingPath('data.payments.0.account_receivable_id')
+        ->assertJsonMissingPath('data.payments.0.client_name');
 });

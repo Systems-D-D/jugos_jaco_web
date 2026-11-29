@@ -48,13 +48,15 @@ class Payment extends Model
     }
 
     /**
-     * Pagos entre dos fechas (inclusive). Se usa whereDate porque en SQLite
-     * `payment_date` puede quedar guardado con hora.
+     * Pagos entre dos fechas (inclusive). Se compara contra el día siguiente
+     * (< end + 1) en lugar de whereDate para que la condición pueda usar un
+     * índice en MySQL y siga funcionando en SQLite, donde `payment_date` puede
+     * quedar guardado con hora.
      */
     public function scopePaidBetween(Builder $query, CarbonInterface $start, CarbonInterface $end): Builder
     {
         return $query
-            ->whereDate('payment_date', '>=', $start->toDateString())
-            ->whereDate('payment_date', '<=', $end->toDateString());
+            ->where('payment_date', '>=', $start->toDateString())
+            ->where('payment_date', '<', $end->copy()->addDay()->toDateString());
     }
 }
