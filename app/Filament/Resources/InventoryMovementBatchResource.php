@@ -30,13 +30,13 @@ class InventoryMovementBatchResource extends Resource
 
     protected static ?string $navigationGroup = 'Inventario';
 
-    protected static ?string $navigationLabel = 'Historial de movimientos';
+    protected static ?string $navigationLabel = 'Movimientos por lotes';
 
     protected static ?string $modelLabel = 'lote de movimientos';
 
-    protected static ?string $pluralModelLabel = 'Historial de movimientos';
+    protected static ?string $pluralModelLabel = 'Movimientos por lotes';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 3; // el lugar que tenía "Registro de movimientos"
 
     public static function getEloquentQuery(): Builder
     {

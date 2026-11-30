@@ -3,16 +3,19 @@
 namespace App\Filament\Pages;
 
 use App\Enums\TypeInventoryManagementEnum;
+use App\Filament\Resources\InventoryMovementBatchResource;
 use App\Models\Branch;
 use App\Models\FinishedProductInventory;
 use App\Models\InventoryMovementBatch;
 use App\Models\RawMaterialsInventory;
 use App\Policies\InventoryMovementBatchPolicy;
 use App\Services\ManagementInventoryService;
+use Filament\Actions\Action;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
+use Filament\Notifications\Actions\Action as NotificationAction;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Model;
@@ -83,9 +86,24 @@ class RegisterInventoryMovements extends Page implements HasForms
             && $user->hasAnyPermission(InventoryMovementBatchPolicy::ACCESS_PERMISSIONS);
     }
 
+    /**
+     * Fuera del menú: se registra pocas veces al día y se entra desde
+     * "Movimientos por lotes" (botón "Registrar movimientos").
+     */
     public static function shouldRegisterNavigation(): bool
     {
-        return static::canAccess();
+        return false;
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('history')
+                ->label('Ver historial')
+                ->icon('heroicon-o-clipboard-document-list')
+                ->color('gray')
+                ->url(InventoryMovementBatchResource::getUrl('index')),
+        ];
     }
 
     public function form(Form $form): Form
@@ -291,7 +309,7 @@ class RegisterInventoryMovements extends Page implements HasForms
             // Todo o nada: si una línea no tiene existencia suficiente se
             // cae el lote completo, en vez de dejar registrados los
             // anteriores y que nadie sepa cuáles pasaron.
-            DB::transaction(function () use ($inventoryType, $movementType, $description, $branchId, $service) {
+            $batch = DB::transaction(function () use ($inventoryType, $movementType, $description, $branchId, $service) {
                 // Cabecera del lote: el rastro de qué registró el usuario en
                 // esta operación. Si una línea falla se revierte con todo.
                 $batch = InventoryMovementBatch::create([
@@ -346,6 +364,8 @@ class RegisterInventoryMovements extends Page implements HasForms
                         );
                     }
                 }
+
+                return $batch;
             }, attempts: 3); // un interbloqueo de MySQL revierte todo el lote: reintentar es seguro
             // Sin espera entre intentos a propósito: es la práctica habitual
             // ante interbloqueos de InnoDB y el lote ya liberó sus bloqueos.
@@ -379,6 +399,11 @@ class RegisterInventoryMovements extends Page implements HasForms
             ->title($count === 1 ? 'Movimiento registrado' : "{$count} movimientos registrados")
             ->body(TypeInventoryManagementEnum::from($movementType)->getLabel().' · '.$description)
             ->success()
+            ->actions([
+                NotificationAction::make('view')
+                    ->label('Ver lote')
+                    ->url(InventoryMovementBatchResource::getUrl('view', ['record' => $batch])),
+            ])
             ->send();
 
         // Se conservan sucursal y tipo para encadenar otro lote, pero la

@@ -22,7 +22,6 @@ uses(RefreshDatabase::class);
  * Lo importante a proteger aquí es el "todo o nada": si una línea falla, no
  * debe quedar registrada ninguna.
  */
-
 function grantBulkInventoryPermissions(User $user): void
 {
     $permissions = [
@@ -71,9 +70,9 @@ it('registers a batch of entradas in one pass', function () {
             'description' => 'Producción del 11/08/2026',
         ])
         ->set('lines', [
-                ['inventory_id' => $naranja->id, 'quantity' => 200],
-                ['inventory_id' => $pina->id, 'quantity' => 120],
-                ['inventory_id' => $mango->id, 'quantity' => 80],
+            ['inventory_id' => $naranja->id, 'quantity' => 200],
+            ['inventory_id' => $pina->id, 'quantity' => 120],
+            ['inventory_id' => $mango->id, 'quantity' => 80],
         ])
         ->call('register')
         ->assertHasNoFormErrors();
@@ -98,10 +97,10 @@ it('rolls back the whole batch when one line has insufficient stock', function (
             'description' => 'Traslado a sucursal norte',
         ])
         ->set('lines', [
-                ['inventory_id' => $naranja->id, 'quantity' => 50],
-                // Esta línea no alcanza: debe tumbar todo el lote.
-                ['inventory_id' => $pina->id, 'quantity' => 999],
-                ['inventory_id' => $mango->id, 'quantity' => 20],
+            ['inventory_id' => $naranja->id, 'quantity' => 50],
+            // Esta línea no alcanza: debe tumbar todo el lote.
+            ['inventory_id' => $pina->id, 'quantity' => 999],
+            ['inventory_id' => $mango->id, 'quantity' => 20],
         ])
         ->call('register');
 
@@ -125,8 +124,8 @@ it('registers a batch of salidas and decreases every stock', function () {
             'description' => 'Traslado',
         ])
         ->set('lines', [
-                ['inventory_id' => $naranja->id, 'quantity' => 48],
-                ['inventory_id' => $mango->id, 'quantity' => 12],
+            ['inventory_id' => $naranja->id, 'quantity' => 48],
+            ['inventory_id' => $mango->id, 'quantity' => 12],
         ])
         ->call('register')
         ->assertHasNoFormErrors();
@@ -152,7 +151,7 @@ it('works with the raw materials inventory too', function () {
             'description' => 'Compra semanal',
         ])
         ->set('lines', [
-                ['inventory_id' => $azucar->id, 'quantity' => 300],
+            ['inventory_id' => $azucar->id, 'quantity' => 300],
         ])
         ->call('register')
         ->assertHasNoFormErrors();
@@ -376,7 +375,7 @@ it('requires a description for the batch', function () {
             'description' => '',
         ])
         ->set('lines', [
-                ['inventory_id' => $naranja->id, 'quantity' => 10],
+            ['inventory_id' => $naranja->id, 'quantity' => 10],
         ])
         ->call('register')
         ->assertHasFormErrors(['description']);
@@ -398,7 +397,7 @@ it('keeps branch and type after a successful save, but clears the description', 
             'description' => 'Producción del 11/08/2026',
         ])
         ->set('lines', [
-                ['inventory_id' => $naranja->id, 'quantity' => 10],
+            ['inventory_id' => $naranja->id, 'quantity' => 10],
         ])
         ->call('register')
         ->assertHasNoFormErrors()
@@ -462,5 +461,6 @@ it('is accessible to cashiers through their inventory create permissions', funct
     Auth::login($cashier);
 
     expect(RegisterInventoryMovements::canAccess())->toBeTrue();
-    expect(RegisterInventoryMovements::shouldRegisterNavigation())->toBeTrue();
+    // Fuera del menú: se entra desde "Movimientos por lotes".
+    expect(RegisterInventoryMovements::shouldRegisterNavigation())->toBeFalse();
 });
