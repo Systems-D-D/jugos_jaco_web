@@ -119,7 +119,7 @@ it('leaves no batch when one line fails', function () {
     imbRegSubmit($this->branch, TypeInventoryManagementEnum::SALIDA->value, 'Traslado', [
         ['inventory_id' => $naranja->id, 'quantity' => 50],
         ['inventory_id' => $pina->id, 'quantity' => 999],
-    ]);
+    ])->assertNotified('No se registró ningún movimiento');
 
     expect(InventoryMovementBatch::withTrashed()->count())->toBe(0)
         ->and(InventoryMovementBatchDetail::count())->toBe(0)
@@ -157,7 +157,7 @@ it('rejects a line whose inventory belongs to another branch', function () {
 
     imbRegSubmit($this->branch, TypeInventoryManagementEnum::ENTRADA->value, 'Producción', [
         ['inventory_id' => $foreign->id, 'quantity' => 10],
-    ]);
+    ])->assertNotified('No se registró ningún movimiento');
 
     expect(InventoryMovementBatch::withTrashed()->count())->toBe(0)
         ->and(ManagementInventory::count())->toBe(0)
