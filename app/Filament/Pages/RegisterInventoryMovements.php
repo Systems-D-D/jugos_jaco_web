@@ -6,6 +6,7 @@ use App\Constants\PermissionConstants;
 use App\Enums\TypeInventoryManagementEnum;
 use App\Models\Branch;
 use App\Models\FinishedProductInventory;
+use App\Models\InventoryMovementBatch;
 use App\Models\RawMaterialsInventory;
 use App\Services\ManagementInventoryService;
 use Filament\Forms;
@@ -37,13 +38,19 @@ class RegisterInventoryMovements extends Page implements HasForms
     use InteractsWithForms;
 
     protected static ?string $navigationIcon = 'heroicon-o-arrows-right-left';
+
     protected static ?string $navigationGroup = 'Inventario';
+
     protected static ?string $navigationLabel = 'Registro de movimientos';
+
     protected static ?string $title = 'Registro de movimientos';
+
     protected static ?int $navigationSort = 3;
+
     protected static string $view = 'filament.pages.register-inventory-movements';
 
     public const TYPE_FINISHED = 'finished';
+
     public const TYPE_RAW = 'raw';
 
     /** Cabecera del lote (formulario de Filament). */
@@ -149,7 +156,7 @@ class RegisterInventoryMovements extends Page implements HasForms
         // Sin sucursal no hay de dónde sacar productos, y sin término de
         // búsqueda no se lista nada: con decenas de productos, volcar el
         // catálogo entero estorba más de lo que ayuda.
-        if (!$branchId || $term === '') {
+        if (! $branchId || $term === '') {
             return collect();
         }
 
@@ -208,7 +215,7 @@ class RegisterInventoryMovements extends Page implements HasForms
         return collect($this->lines)->map(function (array $line, int $index) use ($inventoryType, $movementType) {
             $record = static::resolveInventory($inventoryType, $line['inventory_id']);
 
-            if (!$record) {
+            if (! $record) {
                 return [
                     'index' => $index,
                     'name' => 'Producto no disponible',
@@ -265,30 +272,54 @@ class RegisterInventoryMovements extends Page implements HasForms
 
     public function register(): void
     {
+        // canAccess() sólo se evalúa al montar; esta acción escribe en el
+        // inventario y en el historial, así que se vuelve a comprobar.
+        abort_unless(static::canAccess(), 403);
+
         $data = $this->form->getState();
 
-        if (!$this->validateLines()) {
+        if (! $this->validateLines()) {
             return;
         }
 
         $inventoryType = $data['inventory_type'];
         $movementType = $data['type'];
         $description = $data['description'];
+        $branchId = $data['branch_id'];
         $service = app(ManagementInventoryService::class);
 
         try {
             // Todo o nada: si una línea no tiene existencia suficiente se
             // cae el lote completo, en vez de dejar registrados los
             // anteriores y que nadie sepa cuáles pasaron.
-            DB::transaction(function () use ($inventoryType, $movementType, $description, $service) {
-                foreach ($this->lines as $line) {
-                    $record = static::resolveInventory($inventoryType, $line['inventory_id']);
+            DB::transaction(function () use ($inventoryType, $movementType, $description, $branchId, $service) {
+                // Cabecera del lote: el rastro de qué registró el usuario en
+                // esta operación. Si una línea falla se revierte con todo.
+                $batch = InventoryMovementBatch::create([
+                    'inventory_type' => $inventoryType,
+                    'branch_id' => $branchId,
+                    'type' => $movementType,
+                    'description' => $description,
+                    'user_id' => Auth::id(),
+                ]);
 
-                    if (!$record) {
+                foreach ($this->lines as $line) {
+                    $record = static::lockInventoryForBatch($inventoryType, $line['inventory_id'], $branchId);
+
+                    if (! $record) {
                         throw new \RuntimeException(
-                            'Uno de los productos seleccionados ya no existe. Actualice la página e intente de nuevo.'
+                            'Uno de los productos seleccionados ya no existe en esta sucursal. Actualice la página e intente de nuevo.'
                         );
                     }
+
+                    $batch->details()->create([
+                        'inventoryable_type' => $record->getMorphClass(),
+                        'inventoryable_id' => $record->id,
+                        // Leído con lockForUpdate: la existencia exacta justo
+                        // antes de aplicar este movimiento.
+                        'stock' => $record->stock,
+                        'quantity' => (float) $line['quantity'],
+                    ]);
 
                     try {
                         $service->processMovement(
@@ -296,12 +327,14 @@ class RegisterInventoryMovements extends Page implements HasForms
                             quantity: (float) $line['quantity'],
                             type: $movementType,
                             description: $description,
+                            referenceId: $batch->id,
+                            referenceType: InventoryMovementBatch::class,
                         );
                     } catch (\RuntimeException $e) {
                         // Se renombra el error para que diga QUÉ producto falló:
                         // el servicio sólo sabe de cantidades, no de nombres.
                         throw new \RuntimeException(
-                            static::describeRecord($record) . ' — ' . $e->getMessage()
+                            static::describeRecord($record).' — '.$e->getMessage()
                         );
                     }
                 }
@@ -321,7 +354,7 @@ class RegisterInventoryMovements extends Page implements HasForms
 
         Notification::make()
             ->title($count === 1 ? 'Movimiento registrado' : "{$count} movimientos registrados")
-            ->body(TypeInventoryManagementEnum::from($movementType)->getLabel() . ' · ' . $description)
+            ->body(TypeInventoryManagementEnum::from($movementType)->getLabel().' · '.$description)
             ->success()
             ->send();
 
@@ -358,7 +391,7 @@ class RegisterInventoryMovements extends Page implements HasForms
         foreach ($this->lines as $index => $line) {
             $quantity = $line['quantity'] ?? null;
 
-            if ($quantity === null || $quantity === '' || !is_numeric($quantity) || (float) $quantity <= 0) {
+            if ($quantity === null || $quantity === '' || ! is_numeric($quantity) || (float) $quantity <= 0) {
                 $this->addError("lines.{$index}.quantity", 'Ingrese una cantidad mayor a cero.');
                 $valid = false;
             }
@@ -381,7 +414,7 @@ class RegisterInventoryMovements extends Page implements HasForms
                 ->map(fn (RawMaterialsInventory $item) => [
                     'id' => $item->id,
                     'label' => $item->name,
-                    'stock' => number_format((float) $item->stock, 2) . ' ' . $item->unit_type,
+                    'stock' => number_format((float) $item->stock, 2).' '.$item->unit_type,
                 ])
                 ->values();
         }
@@ -393,20 +426,38 @@ class RegisterInventoryMovements extends Page implements HasForms
             ->map(fn (FinishedProductInventory $item) => [
                 'id' => $item->id,
                 'label' => $item->product?->name ?? "Producto #{$item->product_id}",
-                'stock' => number_format((float) $item->stock, 2) . ' unidades',
+                'stock' => number_format((float) $item->stock, 2).' unidades',
             ])
             ->values();
     }
 
     protected static function resolveInventory(?string $inventoryType, $id): ?Model
     {
-        if (!$id) {
+        if (! $id) {
             return null;
         }
 
         return $inventoryType === self::TYPE_RAW
             ? RawMaterialsInventory::find($id)
             : FinishedProductInventory::with('product')->find($id);
+    }
+
+    /**
+     * Línea del lote, bloqueada y acotada a la sucursal elegida: los ids
+     * llegan del navegador, y la cabecera guarda la sucursal, así que una
+     * línea de otra sucursal dejaría un historial que no dice la verdad.
+     */
+    protected static function lockInventoryForBatch(string $inventoryType, $id, $branchId): ?Model
+    {
+        if (! $id || ! $branchId) {
+            return null;
+        }
+
+        $query = $inventoryType === self::TYPE_RAW
+            ? RawMaterialsInventory::query()
+            : FinishedProductInventory::with('product');
+
+        return $query->where('branch_id', $branchId)->lockForUpdate()->find($id);
     }
 
     protected static function reducesStock(?string $type): bool
