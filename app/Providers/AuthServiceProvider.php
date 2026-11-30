@@ -14,6 +14,7 @@ use App\Models\Deposit;
 use App\Models\DetailAssignedProduct;
 use App\Models\Employee;
 use App\Models\FinishedProductInventory;
+use App\Models\InventoryMovementBatch;
 use App\Models\InvoicesSeries;
 use App\Models\Location;
 use App\Models\ManagementInventory;
@@ -43,6 +44,7 @@ use App\Policies\DepositPolicy;
 use App\Policies\DetailAssignedProductPolicy;
 use App\Policies\EmployeePolicy;
 use App\Policies\FinishedProductInventoryPolicy;
+use App\Policies\InventoryMovementBatchPolicy;
 use App\Policies\InvoicesSeriesPolicy;
 use App\Policies\LocationPolicy;
 use App\Policies\ManagementInventoryPolicy;
@@ -53,8 +55,8 @@ use App\Policies\ProductReturnPolicy;
 use App\Policies\ProductUnitPolicy;
 use App\Policies\RawMaterialsInventoryPolicy;
 use App\Policies\ResourceMediaPolicy;
-use App\Policies\SalePolicy;
 use App\Policies\SaleDetailPolicy;
+use App\Policies\SalePolicy;
 use App\Policies\SaleTaxTotalPolicy;
 use App\Policies\TaxCategoryPolicy;
 use App\Policies\TypePricePolicy;
@@ -82,6 +84,7 @@ class AuthServiceProvider extends ServiceProvider
         DetailAssignedProduct::class => DetailAssignedProductPolicy::class,
         Employee::class => EmployeePolicy::class,
         FinishedProductInventory::class => FinishedProductInventoryPolicy::class,
+        InventoryMovementBatch::class => InventoryMovementBatchPolicy::class,
         InvoicesSeries::class => InvoicesSeriesPolicy::class,
         Location::class => LocationPolicy::class,
         ManagementInventory::class => ManagementInventoryPolicy::class,
