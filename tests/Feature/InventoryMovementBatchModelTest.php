@@ -23,28 +23,40 @@ function imbModelBatch(array $overrides = []): InventoryMovementBatch
     ], $overrides));
 }
 
-// ✅ Happy path
-it('stores a batch with its details pointing to finished product inventories', function () {
-    $batch = imbModelBatch();
+function imbModelFinishedDetail(InventoryMovementBatch $batch): InventoryMovementBatchDetail
+{
     $product = Product::factory()->create(['name' => 'Jugo de Naranja 500ml']);
     $inventory = FinishedProductInventory::create([
         'product_id' => $product->id, 'branch_id' => $batch->branch_id, 'stock' => 40, 'min_stock' => 5,
     ]);
 
-    $batch->details()->create([
+    return $batch->details()->create([
         'inventoryable_type' => $inventory->getMorphClass(),
         'inventoryable_id' => $inventory->id,
         'stock' => 40,
         'quantity' => 10,
     ]);
+}
+
+// ✅ Happy path — relations
+it('stores a batch with its details pointing to finished product inventories', function () {
+    $batch = imbModelBatch();
+    imbModelFinishedDetail($batch);
 
     $detail = $batch->details()->first();
 
     expect($batch->branch->id)->toBe($batch->branch_id)
         ->and($batch->user)->not->toBeNull()
-        ->and($detail->inventoryable->is($inventory))->toBeTrue()
-        ->and($detail->batch->is($batch))->toBeTrue()
-        ->and($detail->itemName())->toBe('Jugo de Naranja 500ml')
+        ->and($detail->inventoryable)->toBeInstanceOf(FinishedProductInventory::class)
+        ->and($detail->batch->is($batch))->toBeTrue();
+});
+
+// ✅ Happy path — what the history shows for a finished product entrada
+it('describes a finished product entrada with its labels and resulting stock', function () {
+    $batch = imbModelBatch();
+    $detail = imbModelFinishedDetail($batch);
+
+    expect($detail->itemName())->toBe('Jugo de Naranja 500ml')
         ->and($detail->resultingStock())->toBe(50.0)
         ->and($batch->typeLabel())->toBe('Entrada')
         ->and($batch->inventoryTypeLabel())->toBe('Producto terminado');

@@ -12,7 +12,10 @@ use App\Models\ManagementInventory;
 use App\Models\Product;
 use App\Models\RawMaterialsInventory;
 use App\Models\User;
+use Filament\Notifications\Notification;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
@@ -187,4 +190,88 @@ it('re-checks the permission before registering', function () {
 
     expect(InventoryMovementBatch::withTrashed()->count())->toBe(0)
         ->and((float) $naranja->fresh()->stock)->toBe(100.0);
+});
+
+// ❌ Review B3 — finished stock is an integer column: no fractional quantities
+it('rejects a fractional quantity for finished products', function () {
+    $naranja = imbRegInventory($this->branch, 'Jugo de Naranja 500ml', 10);
+
+    imbRegSubmit($this->branch, TypeInventoryManagementEnum::SALIDA->value, 'Traslado', [
+        ['inventory_id' => $naranja->id, 'quantity' => '2.5'],
+    ])->assertHasErrors(['lines.0.quantity']);
+
+    expect(InventoryMovementBatch::withTrashed()->count())->toBe(0)
+        ->and((float) $naranja->fresh()->stock)->toBe(10.0);
+});
+
+// ✅ Review B3 — raw materials keep accepting decimals
+it('accepts a fractional quantity for raw materials', function () {
+    $azucar = RawMaterialsInventory::create([
+        'name' => 'Azúcar', 'unit_type' => 'kg', 'stock' => 30, 'min_stock' => 1, 'branch_id' => $this->branch->id,
+    ]);
+
+    imbRegSubmit($this->branch, TypeInventoryManagementEnum::SALIDA->value, 'Producción', [
+        ['inventory_id' => $azucar->id, 'quantity' => '2.5'],
+    ], RegisterInventoryMovements::TYPE_RAW)->assertHasNoErrors();
+
+    expect((float) InventoryMovementBatchDetail::sole()->quantity)->toBe(2.5);
+});
+
+// ❌ Review W7 / B2 — quantities that the decimal(10,2) columns cannot store
+it('rejects quantities below 0.01 or beyond the column range', function (string $quantity) {
+    $azucar = RawMaterialsInventory::create([
+        'name' => 'Azúcar', 'unit_type' => 'kg', 'stock' => 30, 'min_stock' => 1, 'branch_id' => $this->branch->id,
+    ]);
+
+    imbRegSubmit($this->branch, TypeInventoryManagementEnum::ENTRADA->value, 'Compra', [
+        ['inventory_id' => $azucar->id, 'quantity' => $quantity],
+    ], RegisterInventoryMovements::TYPE_RAW)->assertHasErrors(['lines.0.quantity']);
+
+    expect(InventoryMovementBatch::withTrashed()->count())->toBe(0);
+})->with(['0.001', '100000000']);
+
+// ❌ Review W1 — header values must be among the offered options
+it('rejects header values outside the offered options', function (array $override) {
+    $naranja = imbRegInventory($this->branch, 'Jugo de Naranja 500ml', 10);
+
+    Livewire::test(RegisterInventoryMovements::class)
+        ->fillForm(array_merge([
+            'inventory_type' => RegisterInventoryMovements::TYPE_FINISHED,
+            'branch_id' => $this->branch->id,
+            'type' => TypeInventoryManagementEnum::ENTRADA->value,
+            'description' => 'Producción',
+        ], $override))
+        ->set('lines', [['inventory_id' => $naranja->id, 'quantity' => 1]])
+        ->call('register')
+        ->assertHasFormErrors([array_key_first($override)]);
+
+    expect(InventoryMovementBatch::withTrashed()->count())->toBe(0);
+})->with([
+    'inventory type' => [['inventory_type' => 'xx']],
+    'movement type' => [['type' => 'robo']],
+    'branch' => [['branch_id' => 999999]],
+]);
+
+// ❌ Review B2 — database errors are logged, never shown to the user
+it('shows a generic message and reports the exception on a database error', function () {
+    Exceptions::fake();
+    $naranja = imbRegInventory($this->branch, 'Jugo de Naranja 500ml', 10);
+
+    InventoryMovementBatchDetail::creating(function () {
+        throw new QueryException('sqlite', 'insert into secret_table values (?)', [1], new Exception('boom'));
+    });
+
+    imbRegSubmit($this->branch, TypeInventoryManagementEnum::ENTRADA->value, 'Producción', [
+        ['inventory_id' => $naranja->id, 'quantity' => 1],
+    ])->assertNotified(
+        Notification::make()
+            ->title('No se registró ningún movimiento')
+            ->body('Ocurrió un error al guardar el lote. Intente de nuevo; si persiste, avise al administrador.')
+            ->danger()
+            ->persistent()
+    );
+
+    expect(InventoryMovementBatch::withTrashed()->count())->toBe(0);
+
+    Exceptions::assertReported(QueryException::class);
 });

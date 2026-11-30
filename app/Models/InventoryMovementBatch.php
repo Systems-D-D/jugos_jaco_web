@@ -43,7 +43,9 @@ class InventoryMovementBatch extends Model
 
     public function details(): HasMany
     {
-        return $this->hasMany(InventoryMovementBatchDetail::class);
+        // chaperone: cada línea recibe este lote como `batch` sin otra consulta
+        // (resultingStock() lo necesita).
+        return $this->hasMany(InventoryMovementBatchDetail::class)->chaperone('batch');
     }
 
     /** @return array<string, string> */

@@ -4,7 +4,6 @@ namespace App\Filament\Resources\InventoryMovementBatchResource\Pages;
 
 use App\Filament\Resources\InventoryMovementBatchResource;
 use App\Models\FinishedProductInventory;
-use App\Models\InventoryMovementBatch;
 use Filament\Actions;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -24,18 +23,24 @@ class ViewInventoryMovementBatch extends ViewRecord
 
     protected function resolveRecord(int|string $key): Model
     {
-        /** @var InventoryMovementBatch $batch */
-        $batch = parent::resolveRecord($key);
+        return $this->loadLines(parent::resolveRecord($key));
+    }
 
-        // Producto de cada línea en una sola pasada (y el nombre del producto
-        // terminado), en lugar de una consulta por línea.
-        $batch->load(['details.inventoryable' => function (MorphTo $morphTo) {
+    /**
+     * Livewire restaura el lote sólo por su clave en cada request posterior
+     * (por ejemplo, al abrir el modal de borrar), sin sus relaciones: se
+     * vuelven a cargar aquí para no consultar línea por línea.
+     */
+    public function hydrate(): void
+    {
+        $this->loadLines($this->getRecord());
+    }
+
+    /** Producto de cada línea (y su nombre, en producto terminado) en una sola pasada. */
+    private function loadLines(Model $batch): Model
+    {
+        return $batch->loadMissing(['details.inventoryable' => function (MorphTo $morphTo) {
             $morphTo->morphWith([FinishedProductInventory::class => ['product']]);
         }]);
-
-        // resultingStock() necesita el tipo del lote: se reutiliza el ya cargado.
-        $batch->details->each->setRelation('batch', $batch);
-
-        return $batch;
     }
 }

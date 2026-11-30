@@ -15,6 +15,7 @@ use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Filament\Tables\Actions\DeleteAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -129,4 +130,33 @@ it('forbids the history to a user without inventory permissions', function () {
     $this->actingAs(User::factory()->create(['employee_id' => Employee::factory()->create()->id]));
 
     $this->get(InventoryMovementBatchResource::getUrl('index'))->assertForbidden();
+});
+
+// ⚠️ Review W2 — later Livewire requests on the view page do not query per line
+it('does not query per line on later requests of the view page', function () {
+    $batch = imbResBatch();
+    foreach (['Jugo de Mango 1L', 'Jugo de Piña 500ml'] as $name) {
+        $inventory = FinishedProductInventory::create([
+            'product_id' => Product::factory()->create(['name' => $name])->id,
+            'branch_id' => $batch->branch_id, 'stock' => 10, 'min_stock' => 1,
+        ]);
+        $batch->details()->create([
+            'inventoryable_type' => $inventory->getMorphClass(),
+            'inventoryable_id' => $inventory->id, 'stock' => 10, 'quantity' => 1,
+        ]);
+    }
+    $this->actingAs(imbResUser(UserRole::ADMIN->value));
+
+    $component = Livewire::test(ViewInventoryMovementBatch::class, ['record' => $batch->getRouteKey()]);
+
+    DB::enableQueryLog();
+    $component->mountAction('delete')->assertSee('Jugo de Piña 500ml');
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    $countFrom = fn (string $table) => $queries->filter(fn ($q) => str_contains($q, "from \"{$table}\""))->count();
+
+    expect($countFrom('finished_product_inventories'))->toBeLessThanOrEqual(1)
+        ->and($countFrom('products'))->toBeLessThanOrEqual(1)
+        ->and($countFrom('inventory_movement_batches'))->toBeLessThanOrEqual(1);
 });

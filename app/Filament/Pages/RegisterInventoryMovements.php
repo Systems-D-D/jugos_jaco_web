@@ -2,12 +2,12 @@
 
 namespace App\Filament\Pages;
 
-use App\Constants\PermissionConstants;
 use App\Enums\TypeInventoryManagementEnum;
 use App\Models\Branch;
 use App\Models\FinishedProductInventory;
 use App\Models\InventoryMovementBatch;
 use App\Models\RawMaterialsInventory;
+use App\Policies\InventoryMovementBatchPolicy;
 use App\Services\ManagementInventoryService;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -16,6 +16,7 @@ use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -49,9 +50,13 @@ class RegisterInventoryMovements extends Page implements HasForms
 
     protected static string $view = 'filament.pages.register-inventory-movements';
 
-    public const TYPE_FINISHED = 'finished';
+    /** Mismos valores que guarda el historial (InventoryMovementBatch). */
+    public const TYPE_FINISHED = InventoryMovementBatch::INVENTORY_FINISHED;
 
-    public const TYPE_RAW = 'raw';
+    public const TYPE_RAW = InventoryMovementBatch::INVENTORY_RAW;
+
+    /** Tope de las columnas decimal(10,2) de existencias y movimientos. */
+    public const MAX_QUANTITY = 99999999.99;
 
     /** Cabecera del lote (formulario de Filament). */
     public ?array $data = [];
@@ -76,12 +81,7 @@ class RegisterInventoryMovements extends Page implements HasForms
         // *.create deja entrar al cajero, que registra entradas y salidas
         // pero no tiene *.update (eso le abriría la edición del inventario).
         return $user
-            && $user->hasAnyPermission([
-                PermissionConstants::FINISHED_PRODUCT_INVENTORY_UPDATE,
-                PermissionConstants::RAW_MATERIALS_INVENTORY_UPDATE,
-                PermissionConstants::FINISHED_PRODUCT_INVENTORY_CREATE,
-                PermissionConstants::RAW_MATERIALS_INVENTORY_CREATE,
-            ]);
+            && $user->hasAnyPermission(InventoryMovementBatchPolicy::ACCESS_PERMISSIONS);
     }
 
     public static function shouldRegisterNavigation(): bool
@@ -99,10 +99,8 @@ class RegisterInventoryMovements extends Page implements HasForms
                     ->schema([
                         Forms\Components\Select::make('inventory_type')
                             ->label('Inventario')
-                            ->options([
-                                self::TYPE_FINISHED => 'Producto terminado',
-                                self::TYPE_RAW => 'Materia prima',
-                            ])
+                            ->options(InventoryMovementBatch::inventoryTypeOptions())
+                            ->in(array_keys(InventoryMovementBatch::inventoryTypeOptions()))
                             ->required()
                             ->native(false)
                             ->live()
@@ -113,6 +111,7 @@ class RegisterInventoryMovements extends Page implements HasForms
                         Forms\Components\Select::make('branch_id')
                             ->label('Sucursal')
                             ->options(fn () => Branch::orderBy('name')->pluck('name', 'id'))
+                            ->exists('branches', 'id')
                             ->required()
                             ->native(false)
                             ->searchable()
@@ -122,6 +121,7 @@ class RegisterInventoryMovements extends Page implements HasForms
                         Forms\Components\Select::make('type')
                             ->label('Tipo de movimiento')
                             ->options(TypeInventoryManagementEnum::getOptions())
+                            ->in(array_keys(TypeInventoryManagementEnum::getOptions()))
                             ->required()
                             ->native(false)
                             ->live(),
@@ -260,7 +260,7 @@ class RegisterInventoryMovements extends Page implements HasForms
     {
         $type = $this->data['type'] ?? null;
 
-        return $type ? TypeInventoryManagementEnum::from($type)->getLabel() : null;
+        return $type ? TypeInventoryManagementEnum::tryFrom($type)?->getLabel() : null;
     }
 
     public function movementTypeColor(): string
@@ -303,12 +303,16 @@ class RegisterInventoryMovements extends Page implements HasForms
                     'user_id' => Auth::id(),
                 ]);
 
-                foreach ($this->lines as $line) {
+                // Se bloquea siempre en orden de id: dos lotes simultáneos con
+                // los mismos productos en distinto orden no se interbloquean.
+                $lines = collect($this->lines)->sortBy(fn (array $line) => (int) $line['inventory_id']);
+
+                foreach ($lines as $line) {
                     $record = static::lockInventoryForBatch($inventoryType, $line['inventory_id'], $branchId);
 
                     if (! $record) {
                         throw new \RuntimeException(
-                            'Uno de los productos seleccionados ya no existe en esta sucursal. Actualice la página e intente de nuevo.'
+                            'Uno de los productos ya no existe en esta sucursal. Quite la línea marcada como «Producto no disponible» e intente de nuevo.'
                         );
                     }
 
@@ -330,15 +334,31 @@ class RegisterInventoryMovements extends Page implements HasForms
                             referenceId: $batch->id,
                             referenceType: InventoryMovementBatch::class,
                         );
+                    } catch (QueryException $e) {
+                        throw $e;
                     } catch (\RuntimeException $e) {
                         // Se renombra el error para que diga QUÉ producto falló:
                         // el servicio sólo sabe de cantidades, no de nombres.
                         throw new \RuntimeException(
-                            static::describeRecord($record).' — '.$e->getMessage()
+                            static::describeRecord($record).' — '.$e->getMessage(),
+                            previous: $e,
                         );
                     }
                 }
-            });
+            }, attempts: 3); // un interbloqueo de MySQL revierte todo el lote: reintentar es seguro
+        } catch (QueryException $e) {
+            // El mensaje de una QueryException trae el SQL y sus valores: se
+            // registra para soporte y al usuario sólo se le dice qué hacer.
+            report($e);
+
+            Notification::make()
+                ->title('No se registró ningún movimiento')
+                ->body('Ocurrió un error al guardar el lote. Intente de nuevo; si persiste, avise al administrador.')
+                ->danger()
+                ->persistent()
+                ->send();
+
+            return;
         } catch (\RuntimeException $e) {
             Notification::make()
                 ->title('No se registró ningún movimiento')
@@ -388,16 +408,45 @@ class RegisterInventoryMovements extends Page implements HasForms
 
         $valid = true;
 
-        foreach ($this->lines as $index => $line) {
-            $quantity = $line['quantity'] ?? null;
+        $finished = ($this->data['inventory_type'] ?? self::TYPE_FINISHED) !== self::TYPE_RAW;
 
-            if ($quantity === null || $quantity === '' || ! is_numeric($quantity) || (float) $quantity <= 0) {
-                $this->addError("lines.{$index}.quantity", 'Ingrese una cantidad mayor a cero.');
+        foreach ($this->lines as $index => $line) {
+            $error = static::quantityError($line['quantity'] ?? null, $finished);
+
+            if ($error) {
+                $this->addError("lines.{$index}.quantity", $error);
                 $valid = false;
             }
         }
 
         return $valid;
+    }
+
+    /**
+     * Las columnas son decimal(10,2), y la existencia de producto terminado
+     * es un entero: MySQL redondearía 2.5 y el historial no diría la verdad.
+     */
+    protected static function quantityError(mixed $quantity, bool $finished): ?string
+    {
+        if ($quantity === null || $quantity === '' || ! is_numeric($quantity) || (float) $quantity <= 0) {
+            return 'Ingrese una cantidad mayor a cero.';
+        }
+
+        $quantity = (float) $quantity;
+
+        if (round($quantity, 2) < 0.01) {
+            return 'La cantidad mínima es 0.01.';
+        }
+
+        if ($quantity > self::MAX_QUANTITY) {
+            return 'La cantidad es demasiado grande.';
+        }
+
+        if ($finished && floor($quantity) !== $quantity) {
+            return 'El producto terminado se mueve en unidades enteras.';
+        }
+
+        return null;
     }
 
     /**
