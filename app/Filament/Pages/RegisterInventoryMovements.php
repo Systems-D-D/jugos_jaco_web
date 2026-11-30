@@ -16,7 +16,6 @@ use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -334,7 +333,9 @@ class RegisterInventoryMovements extends Page implements HasForms
                             referenceId: $batch->id,
                             referenceType: InventoryMovementBatch::class,
                         );
-                    } catch (QueryException $e) {
+                    } catch (\PDOException $e) {
+                        // QueryException y DeadlockException: sus mensajes
+                        // traen SQL; van al catch exterior sin renombrar.
                         throw $e;
                     } catch (\RuntimeException $e) {
                         // Se renombra el error para que diga QUÉ producto falló:
@@ -346,8 +347,10 @@ class RegisterInventoryMovements extends Page implements HasForms
                     }
                 }
             }, attempts: 3); // un interbloqueo de MySQL revierte todo el lote: reintentar es seguro
-        } catch (QueryException $e) {
-            // El mensaje de una QueryException trae el SQL y sus valores: se
+            // Sin espera entre intentos a propósito: es la práctica habitual
+            // ante interbloqueos de InnoDB y el lote ya liberó sus bloqueos.
+        } catch (\PDOException $e) {
+            // El mensaje de una QueryException (o DeadlockException) trae el SQL y sus valores: se
             // registra para soporte y al usuario sólo se le dice qué hacer.
             report($e);
 
@@ -411,6 +414,15 @@ class RegisterInventoryMovements extends Page implements HasForms
         $finished = ($this->data['inventory_type'] ?? self::TYPE_FINISHED) !== self::TYPE_RAW;
 
         foreach ($this->lines as $index => $line) {
+            // Los ids llegan del navegador: uno que no sea un entero no
+            // puede ser una línea agregada desde el buscador.
+            if (filter_var($line['inventory_id'] ?? null, FILTER_VALIDATE_INT) === false) {
+                $this->addError("lines.{$index}.quantity", 'Producto no válido. Quite la línea e intente de nuevo.');
+                $valid = false;
+
+                continue;
+            }
+
             $error = static::quantityError($line['quantity'] ?? null, $finished);
 
             if ($error) {
@@ -436,6 +448,11 @@ class RegisterInventoryMovements extends Page implements HasForms
 
         if (round($quantity, 2) < 0.01) {
             return 'La cantidad mínima es 0.01.';
+        }
+
+        if (round($quantity, 2) !== $quantity) {
+            // decimal(10,2) redondearía distinto en el asiento y en la existencia.
+            return 'Use como máximo dos decimales.';
         }
 
         if ($quantity > self::MAX_QUANTITY) {
@@ -482,7 +499,7 @@ class RegisterInventoryMovements extends Page implements HasForms
 
     protected static function resolveInventory(?string $inventoryType, $id): ?Model
     {
-        if (! $id) {
+        if (filter_var($id, FILTER_VALIDATE_INT) === false) {
             return null;
         }
 
@@ -498,7 +515,7 @@ class RegisterInventoryMovements extends Page implements HasForms
      */
     protected static function lockInventoryForBatch(string $inventoryType, $id, $branchId): ?Model
     {
-        if (! $id || ! $branchId) {
+        if (filter_var($id, FILTER_VALIDATE_INT) === false || ! $branchId) {
             return null;
         }
 

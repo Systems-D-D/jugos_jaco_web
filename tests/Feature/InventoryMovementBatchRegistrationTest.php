@@ -275,3 +275,39 @@ it('shows a generic message and reports the exception on a database error', func
 
     Exceptions::assertReported(QueryException::class);
 });
+
+// 🔁 Review r2 N1 — lines are locked (and stored) in inventory id order, whatever order they were entered
+it('processes the lines in inventory id order to keep a fixed lock order', function () {
+    $first = imbRegInventory($this->branch, 'Jugo de Naranja 500ml', 100);
+    $second = imbRegInventory($this->branch, 'Jugo de Mango 1L', 100);
+
+    imbRegSubmit($this->branch, TypeInventoryManagementEnum::ENTRADA->value, 'Producción', [
+        ['inventory_id' => $second->id, 'quantity' => 1],
+        ['inventory_id' => $first->id, 'quantity' => 1],
+    ])->assertHasNoErrors();
+
+    expect(InventoryMovementBatchDetail::orderBy('id')->pluck('inventoryable_id')->all())
+        ->toBe([$first->id, $second->id]);
+});
+
+// ❌ Review r2 N3 — more than 2 decimals would be rounded differently in stock and history
+it('rejects raw material quantities with more than two decimals', function () {
+    $azucar = RawMaterialsInventory::create([
+        'name' => 'Azúcar', 'unit_type' => 'kg', 'stock' => 30, 'min_stock' => 1, 'branch_id' => $this->branch->id,
+    ]);
+
+    imbRegSubmit($this->branch, TypeInventoryManagementEnum::SALIDA->value, 'Producción', [
+        ['inventory_id' => $azucar->id, 'quantity' => '2.555'],
+    ], RegisterInventoryMovements::TYPE_RAW)->assertHasErrors(['lines.0.quantity']);
+
+    expect((float) $azucar->fresh()->stock)->toBe(30.0);
+});
+
+// ❌ Review r2 N6 — a tampered inventory id is rejected, not a 500
+it('rejects a line whose inventory id is not a number', function () {
+    imbRegSubmit($this->branch, TypeInventoryManagementEnum::ENTRADA->value, 'Producción', [
+        ['inventory_id' => [1, 2], 'quantity' => 1],
+    ])->assertOk();
+
+    expect(InventoryMovementBatch::withTrashed()->count())->toBe(0);
+});
