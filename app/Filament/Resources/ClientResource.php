@@ -16,7 +16,10 @@ use Filament\Tables\Actions\Action;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Storage;
 
 class ClientResource extends Resource
@@ -188,16 +191,30 @@ class ClientResource extends Resource
                     ->searchable()
                     ->preload()
                     ->multiple(),
+                // "Eliminados" sólo para quien puede restaurarlos (administradores).
+                TrashedFilter::make()
+                    ->label('Eliminados')
+                    ->visible(fn () => auth()->user()?->can('restore', new Client)),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),
-                Tables\Actions\EditAction::make(),
-            ])
-            ->bulkActions([
-                Tables\Actions\BulkActionGroup::make([
-                    Tables\Actions\DeleteBulkAction::make(),
-                ]),
+                Tables\Actions\EditAction::make()
+                    ->hidden(fn (Client $record) => $record->trashed()),
+                Tables\Actions\RestoreAction::make()
+                    ->successNotificationTitle('Cliente restaurado'),
             ]);
+        // Sin borrado masivo: cada eliminación pasa por EditClient, que
+        // bloquea a los clientes con cuentas por cobrar pendientes.
+    }
+
+    /**
+     * Sin el alcance de SoftDeletes para que TrashedFilter pueda mostrar los
+     * eliminados; por defecto el filtro sigue ocultándolos.
+     */
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()
+            ->withoutGlobalScopes([SoftDeletingScope::class]);
     }
 
     public static function getRelations(): array

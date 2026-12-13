@@ -65,7 +65,8 @@ class Sale extends Model
 
     public function client(): BelongsTo
     {
-        return $this->belongsTo(Client::class);
+        // El historial sigue mostrando al cliente aunque se haya eliminado.
+        return $this->belongsTo(Client::class)->withTrashed();
     }
 
     public function employee(): BelongsTo

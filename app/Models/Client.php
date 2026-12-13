@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AccountReceivableStatusEnum;
 use App\Enums\DepartmentEnum;
 use App\Enums\MunicipalityEnum;
 use Carbon\Carbon;
@@ -12,12 +13,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * Borrado lógico (SoftDeletes): un cliente eliminado no aparece en la app ni
+ * en la web, pero sus ventas y cuentas por cobrar siguen mostrándolo.
+ */
 class Client extends Model
 {
     use HasFactory;
+    use SoftDeletes;
 
     protected $table = 'clients';
 
@@ -245,6 +252,14 @@ class Client extends Model
                 'whatsapp_url' => $this->whatsapp_share_url,
             ]),
         ];
+    }
+
+    /** Mientras tenga saldo pendiente no se elimina: la app dejaría de mostrar esa deuda. */
+    public function hasPendingAccountsReceivable(): bool
+    {
+        return $this->accountReceivable()
+            ->where('account_receivables.status', AccountReceivableStatusEnum::PENDING)
+            ->exists();
     }
 
     public function equipment(): HasMany
