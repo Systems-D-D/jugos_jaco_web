@@ -1,10 +1,8 @@
 <?php
 
-use App\Models\Client;
 use App\Models\ClientVisitDay;
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
@@ -13,7 +11,9 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Client::all()->each(function ($client) {
+        // Tabla directa, no el modelo: Client usa SoftDeletes y en este punto
+        // de las migraciones todavía no existe clients.deleted_at.
+        DB::table('clients')->get()->each(function ($client) {
             ClientVisitDay::create([
                 'client_id' => $client->id,
                 'visit_day' => $client->visit_day,

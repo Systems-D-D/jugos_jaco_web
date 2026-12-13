@@ -3,10 +3,10 @@
 namespace App\Http\Requests;
 
 use App\Enums\AssignedProductMovementTypeEnum;
-use App\Enums\PaymentTypeEnum;
 use App\Enums\PaymentTermEnum;
-use App\Enums\SaleStatusEnum;
+use App\Enums\PaymentTypeEnum;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
 
 class SaleRequest extends FormRequest
@@ -27,7 +27,8 @@ class SaleRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'client_id' => 'required|exists:clients,id',
+            // exists: no considera el borrado lógico; a un cliente eliminado no se le vende.
+            'client_id' => ['required', Rule::exists('clients', 'id')->whereNull('deleted_at')],
             'employee_id' => 'required|exists:employees,id',
             'payment_term' => ['required', new Enum(PaymentTermEnum::class)],
             'payment_method' => ['required', new Enum(PaymentTypeEnum::class)],

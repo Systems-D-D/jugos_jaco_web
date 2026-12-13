@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AccountReceivableStatusEnum;
 use App\Enums\DepartmentEnum;
 use App\Enums\MunicipalityEnum;
 use Carbon\Carbon;
@@ -12,12 +13,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
+/**
+ * Borrado lógico (SoftDeletes): un cliente eliminado no aparece en la app ni
+ * en la web, pero sus ventas y cuentas por cobrar siguen mostrándolo.
+ */
 class Client extends Model
 {
     use HasFactory;
+    use SoftDeletes;
 
     protected $table = 'clients';
 
@@ -32,6 +39,7 @@ class Client extends Model
         'employee_id',
         'type_price_id',
     ];
+
     /**
      * The attributes that should be cast.
      *
@@ -57,8 +65,6 @@ class Client extends Model
 
     /**
      * Define a polymorphic relationship with the location model.
-     *
-     * @return \Illuminate\Database\Eloquent\Relations\MorphOne
      */
     public function location(): MorphOne
     {
@@ -72,8 +78,6 @@ class Client extends Model
 
     /**
      * Get the profile photo of the client with polimorphic relationship.
-     *
-     * @return \Illuminate\Database\Eloquent\Relations\MorphOne
      */
     public function profileImage(): MorphOne
     {
@@ -82,8 +86,6 @@ class Client extends Model
 
     /**
      * Get the images of the client with polimorphic relationship.
-     *
-     * @return \Illuminate\Database\Eloquent\Relations\MorphMany
      */
     public function businessImages(): MorphMany
     {
@@ -128,33 +130,35 @@ class Client extends Model
     /**
      * Scope a query to only include clients for a especific day.
      *
-     * @param \Illuminate\Database\Eloquent\Builder $query
-     * @param string|null $day
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     * @param  string|null  $day
      * @return \Illuminate\Database\Eloquent\Builder
      */
     public function scopeWithVisitDaysForDay($query, $day = null): Builder
     {
-        if (!$day)
+        if (! $day) {
             return $query->with('visitDays');
+        }
 
         return $query->with([
             'visitDays' => function ($query) use ($day) {
                 $query->where('visit_day', $day);
-            }
+            },
         ]);
     }
 
     /**
      * Scope a query to include only clients that have a pending visit for the current week up to the given day.
-     * 
-     * @param \Illuminate\Database\Eloquent\Builder $query
-     * @param string|null $day
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     * @param  string|null  $day
      * @return \Illuminate\Database\Eloquent\Builder
      */
     public function scopeWherePendingVisitForWeek($query, $day = null): Builder
     {
-        if (!$day)
+        if (! $day) {
             return $query;
+        }
 
         $daysMap = [
             'Lunes' => 1,
@@ -207,8 +211,9 @@ class Client extends Model
 
     public function scopeOrderByVisitDay($query, $day): Builder
     {
-        if (!$day)
+        if (! $day) {
             return $query;
+        }
 
         // Use left join to preserve clients that don't have a visit specifically on $day
         // (e.g. they are showing up because they missed a previous day)
@@ -240,13 +245,21 @@ class Client extends Model
             'empleado' => $this->employee?->full_name ?? 'Sin asignar',
             'employee_id' => $this->employee_id,
             'has_location' => $this->location !== null,
-            'location' => $this->when($this->location, fn() => [
+            'location' => $this->when($this->location, fn () => [
                 'lat' => $this->location->latitude,
                 'lng' => $this->location->longitude,
                 'maps_url' => $this->location->google_maps_url,
-                'whatsapp_url' => $this->whatsapp_share_url
-            ])
+                'whatsapp_url' => $this->whatsapp_share_url,
+            ]),
         ];
+    }
+
+    /** Mientras tenga saldo pendiente no se elimina: la app dejaría de mostrar esa deuda. */
+    public function hasPendingAccountsReceivable(): bool
+    {
+        return $this->accountReceivable()
+            ->where('account_receivables.status', AccountReceivableStatusEnum::PENDING)
+            ->exists();
     }
 
     public function equipment(): HasMany
@@ -256,24 +269,26 @@ class Client extends Model
 
     public function getWhatsappShareUrlAttribute(): string
     {
-        if (!$this->location)
+        if (! $this->location) {
             return '';
+        }
 
-        $message = "*Información del Cliente*\n" .
-            "Nombre: {$this->full_name}\n" .
-            "Dirección: {$this->address}\n" .
-            "Departamento: {$this->department}\n" .
-            "Municipio: {$this->township}\n" .
-            "Teléfono: {$this->phone_number}\n" .
-            "Ubicación: {$this->location->google_maps_url}\n" .
-            "Empleado Asignado: " . ($this->employee?->full_name ?? "Sin asignar");
+        $message = "*Información del Cliente*\n".
+            "Nombre: {$this->full_name}\n".
+            "Dirección: {$this->address}\n".
+            "Departamento: {$this->department}\n".
+            "Municipio: {$this->township}\n".
+            "Teléfono: {$this->phone_number}\n".
+            "Ubicación: {$this->location->google_maps_url}\n".
+            'Empleado Asignado: '.($this->employee?->full_name ?? 'Sin asignar');
 
-        return "https://wa.me/?text=" . urlencode($message);
+        return 'https://wa.me/?text='.urlencode($message);
     }
 
     public function getProfileImageUrlAttribute(): string
     {
         Log::info("Profile Image: {$this->profileImage}");
-        return $this->profileImage ? asset('storage/' . $this->profileImage->path) : asset('images/avatar.png');
+
+        return $this->profileImage ? asset('storage/'.$this->profileImage->path) : asset('images/avatar.png');
     }
 }

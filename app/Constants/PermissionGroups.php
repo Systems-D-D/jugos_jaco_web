@@ -10,12 +10,12 @@ class PermissionGroups
     public static function getSuperAdminPermissions(): array
     {
         $permissions = [];
-        
+
         // Obtener todos los modelos y generar permisos CRUD para cada uno
         foreach (ModelConstants::getAllModels() as $model) {
             $permissions = array_merge($permissions, PermissionConstants::getCrudPermissions($model));
         }
-        
+
         return array_unique($permissions);
     }
 
@@ -61,7 +61,11 @@ class PermissionGroups
         // Permisos completos para DetailAssignedProduct usando getCrudPermissions
         $permissions = array_merge($permissions, PermissionConstants::getCrudPermissions(PermissionConstants::MODEL_DETAIL_ASSIGNED_PRODUCT));
 
-        $permissions = array_merge($permissions, PermissionConstants::getCrudPermissions(PermissionConstants::MODEL_CLIENT));
+        // Clientes: todo menos eliminar, que queda para administradores.
+        $permissions = array_merge($permissions, array_values(array_diff(
+            PermissionConstants::getCrudPermissions(PermissionConstants::MODEL_CLIENT),
+            [PermissionConstants::CLIENT_DELETE]
+        )));
 
         return array_unique($permissions);
     }
