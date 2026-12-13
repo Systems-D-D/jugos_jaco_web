@@ -3,9 +3,8 @@
 namespace App\Http\Requests;
 
 use App\Enums\AssignedProductMovementTypeEnum;
-use App\Enums\PaymentTypeEnum;
 use App\Enums\PaymentTermEnum;
-use App\Enums\SaleStatusEnum;
+use App\Enums\PaymentTypeEnum;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Enum;
 

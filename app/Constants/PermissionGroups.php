@@ -10,12 +10,12 @@ class PermissionGroups
     public static function getSuperAdminPermissions(): array
     {
         $permissions = [];
-        
+
         // Obtener todos los modelos y generar permisos CRUD para cada uno
         foreach (ModelConstants::getAllModels() as $model) {
             $permissions = array_merge($permissions, PermissionConstants::getCrudPermissions($model));
         }
-        
+
         return array_unique($permissions);
     }
 

@@ -11,11 +11,12 @@ use Illuminate\Database\Eloquent\Model;
 class EditClient extends EditRecord
 {
     protected static string $resource = ClientResource::class;
+
     private $clientService;
 
     public function __construct()
     {
-        $this->clientService = new ClientService();
+        $this->clientService = new ClientService;
     }
 
     protected function getHeaderActions(): array

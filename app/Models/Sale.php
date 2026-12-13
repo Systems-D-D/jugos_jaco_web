@@ -2,11 +2,10 @@
 
 namespace App\Models;
 
-use App\Enums\SaleStatusEnum;
-use App\Enums\SaleChannelEnum;
-use App\Enums\PaymentTypeEnum;
 use App\Enums\PaymentTermEnum;
-use App\Models\Scopes\CashierSaleScope;
+use App\Enums\PaymentTypeEnum;
+use App\Enums\SaleChannelEnum;
+use App\Enums\SaleStatusEnum;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -142,6 +141,7 @@ class Sale extends Model
     public function scopeToDay($query, $date = null)
     {
         $targetDate = $date ? Carbon::createFromFormat('d-m-Y', $date) : Carbon::today();
+
         return $query->whereDate('sale_date', $targetDate);
     }
 
@@ -186,7 +186,7 @@ class Sale extends Model
         $terms = preg_split('/\s+/', trim($search), -1, PREG_SPLIT_NO_EMPTY);
 
         foreach ($terms as $term) {
-            $like = '%' . $term . '%';
+            $like = '%'.$term.'%';
 
             $query->where(function ($query) use ($term, $like) {
                 $id = ltrim($term, '#');
@@ -239,15 +239,15 @@ class Sale extends Model
      */
     public function getFullInvoiceNumberAttribute(): ?string
     {
-        if (!$this->invoice_number || !$this->invoiceSeries) {
+        if (! $this->invoice_number || ! $this->invoiceSeries) {
             return null;
         }
 
         $prefix = $this->invoiceSeries->prefix;
         $maskFormat = $this->invoiceSeries->mask_format;
         $formattedNumber = str_pad($this->invoice_number, strlen($maskFormat), '0', STR_PAD_LEFT);
-        
-        return $prefix . $formattedNumber;
+
+        return $prefix.$formattedNumber;
     }
 
     /**
@@ -256,7 +256,7 @@ class Sale extends Model
      */
     public function getClientDisplayNameAttribute(): ?string
     {
-        if (!$this->client) {
+        if (! $this->client) {
             return null;
         }
 
@@ -288,7 +288,7 @@ class Sale extends Model
      */
     public function isInvoiced(): bool
     {
-        return !is_null($this->invoice_number);
+        return ! is_null($this->invoice_number);
     }
 
     /**
@@ -296,7 +296,7 @@ class Sale extends Model
      */
     public function canBeInvoiced(): bool
     {
-        return ($this->isConfirmed() || $this->isPaid()) && !$this->isInvoiced();
+        return ($this->isConfirmed() || $this->isPaid()) && ! $this->isInvoiced();
     }
 
     /**
@@ -304,7 +304,7 @@ class Sale extends Model
      */
     public function getInvoiceInfoAttribute(): ?array
     {
-        if (!$this->isInvoiced()) {
+        if (! $this->isInvoiced()) {
             return null;
         }
 
@@ -315,7 +315,7 @@ class Sale extends Model
             'series' => $this->invoiceSeries,
         ];
     }
-    
+
     /**
      * Obtiene el valor del estado como string para casos donde se necesite la conversión automática
      */
@@ -323,7 +323,7 @@ class Sale extends Model
     {
         return $this->status?->value;
     }
-    
+
     /**
      * Obtiene el valor del tipo de pago como string para casos donde se necesite la conversión automática
      */

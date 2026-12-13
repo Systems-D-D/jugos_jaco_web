@@ -4,22 +4,19 @@ namespace App\Filament\Resources;
 
 use App\Enums\DepartmentEnum;
 use App\Enums\MunicipalityEnum;
-use App\Enums\VisitDayEnum;
 use App\Filament\Resources\ClientResource\Pages;
 use App\Models\Client;
-use App\Models\Employee;
 use App\Models\TypePrice;
-use Filament\Tables\Actions\Action;
 use Filament\Forms;
 use Filament\Forms\Components\Section;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
-use Filament\Tables\Table;
-use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Actions\Action;
 use Filament\Tables\Columns\ImageColumn;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
 use Illuminate\Support\Facades\Storage;
 
 class ClientResource extends Resource
@@ -53,7 +50,7 @@ class ClientResource extends Resource
                                 Forms\Components\TextInput::make('business_name')
                                     ->label('Nombre del negocio')
                                     ->required()
-                                    ->maxLength(50)
+                                    ->maxLength(50),
                             ]),
                         Forms\Components\Grid::make(1)
                             ->schema([
@@ -77,11 +74,12 @@ class ClientResource extends Resource
                                     ->label('Municipio')
                                     ->options(function (callable $get) {
                                         $department = $get('department');
-                                        if (!$department) {
+                                        if (! $department) {
                                             return [];
                                         }
+
                                         return collect(MunicipalityEnum::getByDepartment(DepartmentEnum::from($department)))
-                                            ->mapWithKeys(fn($municipality) => [$municipality => $municipality]);
+                                            ->mapWithKeys(fn ($municipality) => [$municipality => $municipality]);
                                     })
                                     ->searchable()
                                     ->preload()
@@ -92,7 +90,7 @@ class ClientResource extends Resource
                                 Forms\Components\Select::make('employee_id')
                                     ->label('Empleado asignado')
                                     ->relationship('employee')
-                                    ->getOptionLabelFromRecordUsing(fn($record) => $record->full_name)
+                                    ->getOptionLabelFromRecordUsing(fn ($record) => $record->full_name)
                                     ->searchable()
                                     ->preload()
                                     ->required(),
@@ -106,7 +104,7 @@ class ClientResource extends Resource
                                             ->label('Nombre')
                                             ->required(),
                                     ])
-                                    ->createOptionUsing(fn(array $data) => TypePrice::create($data)->id)
+                                    ->createOptionUsing(fn (array $data) => TypePrice::create($data)->id)
                                     ->required(),
                             ]),
                     ]),
@@ -128,10 +126,10 @@ class ClientResource extends Resource
                             ->modalHeading('Foto del cliente')
                             ->modalSubmitAction(false) // Remove submit button
                             ->modalCancelAction(false) // Remove cancel button
-                            ->modalContent(fn($record) => view('filament.components.client-image-modal', [
+                            ->modalContent(fn ($record) => view('filament.components.client-image-modal', [
                                 'imageUrl' => $record->profileImage?->path
                                     ? Storage::url($record->profileImage->path)
-                                    : asset('/images/avatar.png')
+                                    : asset('/images/avatar.png'),
                             ]))
                             ->modalWidth('md')
                     ),
@@ -186,7 +184,7 @@ class ClientResource extends Resource
                 SelectFilter::make('employee_id')
                     ->label('Empleado')
                     ->relationship('employee', 'id')
-                    ->getOptionLabelFromRecordUsing(fn($record) => $record->full_name)
+                    ->getOptionLabelFromRecordUsing(fn ($record) => $record->full_name)
                     ->searchable()
                     ->preload()
                     ->multiple(),
